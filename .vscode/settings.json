@@ -1,0 +1,7 @@
+{
+  "editor.wordWrap": "wordWrapColumn",
+  "debug.showBreakpointsInOverviewRuler": false,
+  "editor.rulers": [
+    80,
+  ]
+}
