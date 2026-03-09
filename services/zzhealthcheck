@@ -1,0 +1,72 @@
+#!/sbin/openrc-run
+
+RUN_AS=${RUN_AS:-CHANGE_ME}
+RUN_AS_GROUP=${RUN_AS_GROUP:-$RUN_AS}
+SCRIPT=${SCRIPT:-/usr/local/bin/zzhealthcheck}
+HOME_DIR=${HOME_DIR:-/home/$RUN_AS}
+STATEFILE=${STATEFILE:-${HOME_DIR}/.local/state/${RC_SVCNAME}/healthcheck.state}
+INTERVAL=${INTERVAL:-60}
+PARALLEL_JOBS=${PARALLEL_JOBS:-auto}
+LOGFILE=${LOGFILE:-/var/log/${RC_SVCNAME}.log}
+ERRFILE=${ERRFILE:-/var/log/${RC_SVCNAME}.err}
+PIDFILE="/run/${RC_SVCNAME}.pid"
+
+depend() {
+    need localmount cgroups
+}
+
+start_pre() {
+    local state_dir=$(dirname "$STATEFILE")
+
+    if [ "$RUN_AS" = "CHANGE_ME" ]; then
+        eerror "Set RUN_AS in /etc/conf.d/${RC_SVCNAME}"
+        return 1
+    fi
+
+    if ! id -u "$RUN_AS" >/dev/null 2>&1; then
+        eerror "User not found: $RUN_AS"
+        return 1
+    fi
+
+    if [ ! -x "$SCRIPT" ]; then
+        eerror "SCRIPT is not executable: $SCRIPT"
+        return 1
+    fi
+
+    if [ ! -d "$HOME_DIR" ]; then
+        eerror "HOME_DIR not found: $HOME_DIR"
+        return 1
+    fi
+
+    if ! install -d -m 0700 -o "$RUN_AS" -g "$RUN_AS_GROUP" "$state_dir"; then
+        eerror "Failed to create state directory: $state_dir"
+        return 1
+    fi
+
+    checkpath -f -m 0600 -o "$RUN_AS:$RUN_AS_GROUP" "$STATEFILE" || return 1
+    checkpath -f -m 0640 -o "$RUN_AS:$RUN_AS_GROUP" "$LOGFILE" "$ERRFILE" || return 1
+}
+
+start() {
+    ebegin "Starting ${RC_SVCNAME}"
+    start-stop-daemon --start --quiet --background --make-pidfile \
+        --pidfile "$PIDFILE" \
+        --chuid "$RUN_AS:$RUN_AS_GROUP" \
+        --chdir "$HOME_DIR" \
+        --env "HOME=$HOME_DIR" \
+        --env "STATEFILE=$STATEFILE" \
+        --env "INTERVAL=$INTERVAL" \
+        --env "PARALLEL_JOBS=$PARALLEL_JOBS" \
+        --stdout "$LOGFILE" \
+        --stderr "$ERRFILE" \
+        --exec "$SCRIPT" -- daemon
+    eend $?
+}
+
+stop() {
+    ebegin "Stopping ${RC_SVCNAME}"
+    start-stop-daemon --stop --quiet --retry TERM/30/KILL/5 --pidfile "$PIDFILE"
+    rc=$?
+    rm -f "$PIDFILE"
+    eend $rc
+}

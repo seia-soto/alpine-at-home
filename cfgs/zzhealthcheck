@@ -1,0 +1,3 @@
+RUN_AS="pods"
+RUN_AS_GROUP="pods"
+INTERVAL="15"
