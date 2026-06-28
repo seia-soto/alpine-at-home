@@ -241,71 +241,53 @@ restriction instead.
 
 **Integrating with OpenRC**
 
-OpenRC support of Podman doesn't seem like automated Systemd but the service
-registration is not complicated. The below init script expects the system to
-have user "pods". Replace `__POD_NAME__` into your script and place it under the
-directory `/etc/init.d/` with permission of `755`.
+Create a new group and user pair: `addgroup -S pod` and
+`adduser -S -D -h /var/lib/pod -s /sbin/nologin -G pod pod` (replace `pod`).
+
+Then place the service file under `/etc/init.d/`.
 
 ```sh
 #!/sbin/openrc-run
 
-command_user="pods"
-name="__POD_NAME__"
-output_log="/var/log/${name}.log"
-error_log="/var/log/${name}.err"
-# PID file required by start-stop-daemon for tracking, must be in a root-owned directory
-PIDFILE="/run/${name}.pid"
-WORKING_DIR="/media/pods/__POD_NAME__"
-COMMAND="/usr/bin/podman-compose"
-COMMAND_ARGS="up --remove-orphans"
-STOP_COMMAND_ARGS="down"
+user="pod"
+group="pod"
+directory="/var/lib/${RC_SVCNAME}"
 
 depend() {
-    need localmount net cgroups
+  # note: append zfs-mount if it depends on zfs dataset
+  need net
+  after firewall
 }
 
 start_pre() {
-    if [ ! -d "${WORKING_DIR}" ]; then
-        eerror "WORKING_DIR=${WORKING_DIR} not found for user ${command_user}. Is directory available?"
-        return 1
-    fi
+  checkpath -d -m 755 -o "pod:pod" /var/lib/pod
 
-    cd "${WORKING_DIR}"
-
-    if [ -f "${PIDFILE}" ]; then
-        elog "Found an ungratefully exited PID file! Trying to clean-up running process."
-        su -c "${COMMAND} ${STOP_COMMAND_ARGS}" - "${command_user}"
-    fi
-
-    # Ensure log files exist and have correct permissions
-    checkpath -f --mode 0640 --owner "${command_user}:${command_user}" "${output_log}" "${error_log}"
-}
-
-stop_pre() {
-    cd "${WORKING_DIR}"
+  checkpath -f -m 644 -o "pod:pod" /var/lib/pod/docker-compose.yaml
 }
 
 start() {
-    ebegin "Starting ${name} in ${WORKING_DIR}"
-    start-stop-daemon --start --quiet --background --make-pidfile --pidfile "${PIDFILE}" \
-        --chuid "${command_user}" --chdir "${WORKING_DIR}" \
-        --stdout "${output_log}" --stderr "${error_log}" \
-        --exec "${COMMAND}" -- ${COMMAND_ARGS}
-    eend $?
+  cd "${directory}"
+  su -s /bin/sh "${user}" -c '/usr/bin/podman compose up -d --remove-orphans'
 }
 
 stop() {
-    ebegin "Stopping ${name}"
-    start-stop-daemon --stop --quiet --pidfile "${PIDFILE}" \
-        --chuid "${command_user}" --chdir "${WORKING_DIR}" \
-        --signal INT
-    
-    if [ -f "${PIDFILE}" ]; then
-        # Clean up the PID file after stop
-        rm "${PIDFILE}"
-    fi
+  cd "${directory}"
+  su -s /bin/sh "${user}" -c '/usr/bin/podman compose down --remove-orphans'
+}
 
-    eend $?
+status() {
+  cd "${directory}"
+  su -s /bin/sh "${user}" -c '/usr/bin/podman ps'
+}
+
+logs() {
+  cd "${directory}"
+  su -s /bin/sh "${user}" -c '/usr/bin/podman compose logs'
+}
+
+logsf() {
+  cd "${directory}"
+  su -s /bin/sh "${user}" -c '/usr/bin/podman compose logs -f'
 }
 ```
 

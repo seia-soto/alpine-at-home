@@ -1,0 +1,42 @@
+#!/sbin/openrc-run
+
+user="pod"
+group="pod"
+directory="/var/lib/${RC_SVCNAME}"
+
+depend() {
+  # note: append zfs-mount if it depends on zfs dataset
+  need net
+  after firewall
+}
+
+start_pre() {
+  checkpath -d -m 755 -o "pod:pod" /var/lib/pod
+
+  checkpath -f -m 644 -o "pod:pod" /var/lib/pod/docker-compose.yaml
+}
+
+start() {
+  cd "${directory}"
+  su -s /bin/sh "${user}" -c '/usr/bin/podman compose up -d --remove-orphans'
+}
+
+stop() {
+  cd "${directory}"
+  su -s /bin/sh "${user}" -c '/usr/bin/podman compose down --remove-orphans'
+}
+
+status() {
+  cd "${directory}"
+  su -s /bin/sh "${user}" -c '/usr/bin/podman ps'
+}
+
+logs() {
+  cd "${directory}"
+  su -s /bin/sh "${user}" -c '/usr/bin/podman compose logs'
+}
+
+logsf() {
+  cd "${directory}"
+  su -s /bin/sh "${user}" -c '/usr/bin/podman compose logs -f'
+}
